@@ -29,9 +29,11 @@ CI_PIPELINE_INSTRUCTIONS = (
     "4. 每条 finding 的 direct_evidence 只需写 citation（evidence_id、start_line、end_line）"
     "与 observation，勿抄录原文 quote，服务端按已读行自动回填原文并同步引用列表。\n"
     "5. 缺少当前日志或源码证实原因时，将 nature 设为 hypothesis 并写清 unconfirmed_conditions；"
+    "对单次偶发网络、TLS 或超时异常，缺同 SHA 重跑对照或确定性源码根因前须标 hypothesis；"
     "若当前材料只能证明失败位置而无法确认原因，允许 findings 为空，"
     "并在 unconfirmed 说明要补读什么及如何区分。\n"
-    "6. suggestion 写明改动位置与具体操作（保留原检查，不删测试/不跳过门禁）；"
+    "6. suggestion 写明改动位置与具体操作；严禁主方案或备选方案建议弱化门禁"
+    "（禁止 continue-on-error、跳过/禁用测试或 lint、放宽告警，或未定因前静默抑制异常）；"
     "verification_steps 写明复跑命令/原 job 及预期成功信号。"
 )
 

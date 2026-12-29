@@ -163,14 +163,14 @@ uv run --locked pytest fixtures/taskboard/seed/tests -c fixtures/taskboard/seed/
 
 ## 模型服务端配置
 
-本机、Compose、评测和回放的新真实生成请求统一使用阿里云 `deepseek-v4.1-flash-1017`。密钥由服务端从根目录 `.env` 读取。`.env.example` 默认选择 `MODEL_PROVIDER=fake`，供无密钥的离线演示使用。
+本机、Compose、评测和回放的新真实生成请求统一使用阿里云 `deepseek-v4.1-flash-1214`。密钥由服务端从根目录 `.env` 读取。`.env.example` 默认选择 `MODEL_PROVIDER=fake`，供无密钥的离线演示使用。
 
 ```dotenv
 MODEL_PROVIDER=aliyun
 ANALYSIS_EXECUTOR=agent
 DASHSCOPE_API_KEY=
 DASHSCOPE_BASE_URL=https://<工作空间ID>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
-DASHSCOPE_MODEL=deepseek-v4.1-flash-1017
+DASHSCOPE_MODEL=deepseek-v4.1-flash-1214
 ```
 
 填入控制台对应工作空间的北京区 Base URL，配置后重启 API 和 worker。新任务记录实际使用的模型，历史结果可按原快照读取。知识和记忆检索的向量由本地 E5 生成。
@@ -313,7 +313,7 @@ uv run --locked python scripts/week05_smoke.py --real
 
 升级至 `0007_runtime_budget` 后重启 API、worker 和前端。工作台可展开项目预算摘要，任务中可查看分析与记忆提取的费用明细。正常浏览、健康检查和假模型不计费；旧运行显示“未纳入账本”。
 
-所有真实分析、恢复、记忆提取、探针及验收脚本都通过主数据库共享额度。费用采用阿里云北京 `deepseek-v4.1-flash-1017` 的保守忙时目录价：输入2元/百万 token、输出8元/百万 token。120,000输入＋32,000输出为0.496元；未确认用量保留预留金额，服务重启不清零。未知报价或账本不可用时拒绝真实请求，最终费用以供应商账单为准。
+所有真实分析、恢复、记忆提取、探针及验收脚本都通过主数据库共享额度。费用采用阿里云北京 `deepseek-v4.1-flash-1214` 的保守忙时目录价：输入2元/百万 token、输出8元/百万 token。120,000输入＋32,000输出为0.496元；未确认用量保留预留金额，服务重启不清零。未知报价或账本不可用时拒绝真实请求，最终费用以供应商账单为准。
 
 完整默认值、接口、验证和兼容边界见 [统一运行限制与项目预算](docs/runtime-budget.md)。第21步固定评测与回归入口已完成，后续为第22步效果对照实验。
 

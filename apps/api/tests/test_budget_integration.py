@@ -43,7 +43,7 @@ def reserve(book, **changes):
     return book.reserve(
         **{
             "provider": "aliyun",
-            "model": "deepseek-v4.1-flash-1017",
+            "model": "deepseek-v4.1-flash-1214",
             "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
             "estimated_input": 120000,
             "output_limit": 20000,

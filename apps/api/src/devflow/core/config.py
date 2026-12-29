@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 PROJECT_ROOT = Path(os.environ.get("DEVFLOW_PROJECT_ROOT", Path(__file__).resolve().parents[5]))
-CHAT_MODEL = "deepseek-v4.1-flash-1017"
+CHAT_MODEL = "deepseek-v4.1-flash-1214"
 
 
 class Settings(BaseSettings):

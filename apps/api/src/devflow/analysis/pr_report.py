@@ -23,8 +23,8 @@ PR_INSTRUCTIONS = (
     "支持的局部结论。系统影响单独写在 system_impact 并提供当前 head 的调用链；"
     "缺证据时写 unconfirmed 或 unconfirmed_conditions，明确要补的文件、行号或触发条件。"
     "key_evidence 是缺一就不能成立的引用，supporting_evidence 是可去掉的辅助引用。"
-    "每个引用只写 evidence_id、start_line、end_line，勿抄录原文。"
-    "先读 diff 或变更文件正文，证据足以评价当前改动时立即出稿。"
+    "每个引用只写 evidence_id、start_line、end_line，勿抄录原文；引用代码行前尽量先读目标行。"
+    "先读 diff 或变更文件正文，需多段独立证据时可在同一轮合并多个只读工具调用，证据充足时立即出稿。"
     "正常改动可以没有发现。不重复读已覆盖的片段。只输出一个 JSON 对象。"
 )
 
@@ -165,6 +165,8 @@ PR_MERGE_INSTRUCTIONS = (
     "终稿必须用 merge_recommendation 给出明确、限定在已审范围内的合入建议（不可省略）。"
     "hold 用于有当前代码支持且足以暂缓的回归，"
     "blocking_finding 必填对应已确认 finding 从 0 开始的下标。"
+    "若本次改动绕过或破坏公开 API 契约或可覆写扩展点（如公开方法、钩子、回调接口），"
+    "即使仓内未搜到下游子类覆写或外部调用方，也属明确回归，应标 fact 并给 hold，勿给 merge。"
     "merge 用于已检查关键路径、行为符合设计且无阻塞风险，reason 说明支撑判断的具体行为。"
     "insufficient 用于决定合入所需的关键调用方或上下文仍未读到，reason 写明缺哪段证据及补查方法。"
     "一般性的补测建议和未覆盖的边缘场景无需阻塞合入。"

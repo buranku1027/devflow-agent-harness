@@ -80,7 +80,7 @@ PR_COMPARE_BEHAVIOR_INSTRUCTIONS = (
     "已有证据无需重复读取，由你选择最能消除不确定性的工具。"
     "以调用者实际能看到的结果区分回归和预期变化。"
 )
-PROMPT_VERSION = "fixed-code-cross-file-v5"
+PROMPT_VERSION = "fixed-code-cross-file-v6"
 CI_REPORT_INSTRUCTIONS = """
 CI 报告须区分失败位置和原因。failure_stage 写 job、步骤及状态，无法定位写“未知”。
 answer_evidence 引用证明该位置的已读 GitHub Actions 元数据或同一次运行的日志。
@@ -96,7 +96,7 @@ SYSTEM_PROMPT = """你是DevFlow只读分析助手，输出中文。支持pr_rev
 目录不是正文；只能引用工具实际返回的evidence_id和原始行号。diff行号不是文件行号。
 代码补查限code_access允许的提交；list_code_tree看目录，search_code定位未修改调用方、配置和测试，再read_file核对。
 关键词命中不证明调用关系；快照准备失败或覆盖不全必须注明跨文件检查受限，不声称全仓审阅。
-用get_pr/get_ci看目录，read_file/read_evidence/read_log读正文，search_knowledge查资料。避免重复读取。
+用get_pr/get_ci看目录，read_file/read_evidence/read_log读正文，search_knowledge查资料。避免重复读取；需读取多段独立证据时可在同一轮合并多个只读工具调用。
 PR比较base/head，只报告本次新增问题。逐分支检查缺省、null、类型、空集合，用具体输入核对边界算例。
 局部行为不同不证明输入契约或系统影响；正常PR可无发现。成功步骤、风格偏好不算缺陷。
 CI的failure_stage非空，无法定位写“未知”。只确认已读日志支持的失败步骤，不能猜其他job/后续步骤都没执行。
@@ -1032,6 +1032,7 @@ class AnalysisRunner:
                 value = restore_draft_refs(
                     value, source_ids, visible_packets=packets, original_packets=original_packets
                 )
+            self._auto_read_cited_gaps(value, request_key)
             draft = build_pr_draft(value, self.gateway)
             report = finalize_report(draft, self.gateway, self.task_type)
             report.summary = summarize_pr(report.findings, report.unconfirmed)
@@ -1090,6 +1091,83 @@ class AnalysisRunner:
                 "repair_hint": reason,
                 **({"draft_messages": messages} if phase == "draft" else {}),
             }
+
+    def _auto_read_cited_gaps(self, value, request_key):
+        # 仅在非封闭原文模式下，为首稿引用到的已绑定未读行做最多 3 次有界定向补读，
+        # 避免真回归仅因遗漏 read_file 被直接丢弃；补读后仍须由回填原文与复核把关。
+        if self.gateway.precollected_code_only or not isinstance(value, dict):
+            return
+        findings = value.get("findings")
+        if not isinstance(findings, list):
+            return
+        from devflow.analysis.reports import Citation
+        from devflow.analysis.tool_gateway import original_lines
+
+        candidates = []
+        seen = set()
+        for field in ("key_evidence", "call_chain", "supporting_evidence"):
+            for finding in findings:
+                if not isinstance(finding, dict):
+                    continue
+                refs = finding.get(field)
+                if not isinstance(refs, list):
+                    continue
+                for raw in refs:
+                    try:
+                        ref = Citation.model_validate(raw)
+                    except ValidationError:
+                        continue
+                    key = str(ref.evidence_id)
+                    item = self.gateway.evidence.get(key)
+                    if item is None or item.get("source_type") not in {"file", "diff"}:
+                        continue
+                    lines = original_lines(item["content"])
+                    start, end = ref.start_line, ref.end_line
+                    if not (
+                        item["start_line"] <= start <= end <= min(item["end_line"], len(lines))
+                    ):
+                        continue
+                    if end - start + 1 > FILE_PAGE_LIMIT:
+                        continue
+                    if self.gateway.has_read(key, start, end):
+                        continue
+                    span = (key, start, end)
+                    if span not in seen:
+                        seen.add(span)
+                        candidates.append(span)
+                    if len(candidates) >= 3:
+                        break
+                if len(candidates) >= 3:
+                    break
+            if len(candidates) >= 3:
+                break
+        if not candidates:
+            return
+        filled = []
+        for key, start, end in candidates:
+            auto_key = f"auto-cited-read:{request_key}:{key}:{start}:{end}"
+            cached = self.journal_read(auto_key)
+            if cached is not None:
+                self.gateway._mark_observed(cached)
+                if cached.get("ok"):
+                    filled.append({"evidence_id": key, "start_line": start, "end_line": end})
+                continue
+            self.check()
+            if self.tool_limit_reached():
+                break
+            args = {
+                "repo_id": self.gateway.repo_id,
+                "evidence_id": key,
+                "start_line": start,
+                "limit": end - start + 1,
+            }
+            result = self._execute_tool("read_evidence", json.dumps(args))
+            self._save()
+            self.journal_write(auto_key, result)
+            if result.get("ok"):
+                filled.append({"evidence_id": key, "start_line": start, "end_line": end})
+        if filled:
+            self.emit("analysis.auto_cited_read", {"count": len(filled), "spans": filled})
 
     def accept_pr(self, report, request_key):
         from devflow.analysis.report_review import digest

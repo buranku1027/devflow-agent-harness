@@ -350,7 +350,7 @@ def test_aliyun_uses_selected_model_endpoint_and_thinking_payload(thinking):
     reply = model.complete([], [], thinking=thinking)
     assert reply.usage.total_tokens == 5
     assert opener.request.full_url == settings.dashscope_base_url + "/chat/completions"
-    assert opener.payload["model"] == "deepseek-v4.1-flash-1017"
+    assert opener.payload["model"] == "deepseek-v4.1-flash-1214"
     assert opener.payload["enable_thinking"] is thinking and "thinking" not in opener.payload
     assert "reasoning_effort" not in opener.payload
 
@@ -367,7 +367,9 @@ def test_aliyun_rejects_untrusted_endpoint_before_sending_secret():
     assert error.value.code == "model_configuration_error"
 
 
-@pytest.mark.parametrize("model", ["deepseek-v4.1-flash", "deepseek-v4-pro-0813"])
+@pytest.mark.parametrize(
+    "model", ["deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4-pro-0813"]
+)
 def test_aliyun_rejects_old_model_before_reserving_or_sending(model):
     settings = Settings(_env_file=None, model_provider="aliyun").model_copy(
         update={"dashscope_model": model}
@@ -381,7 +383,7 @@ def test_aliyun_rejects_old_model_before_reserving_or_sending(model):
 @pytest.mark.parametrize("variable", ["DASHSCOPE_MODEL", "DEEPSEEK_MODEL"])
 def test_model_environment_override_cannot_select_another_model(monkeypatch, variable):
     monkeypatch.setenv(variable, "deepseek-v4.1-flash")
-    with pytest.raises(ValidationError, match="deepseek-v4.1-flash-1017"):
+    with pytest.raises(ValidationError, match="deepseek-v4.1-flash-1214"):
         Settings(_env_file=None)
 
 
@@ -592,3 +594,156 @@ def test_review_call_reserve_prevents_exploration_from_starving_review():
     assert runner._pr_stop_exploring({"messages": [{"role": "user", "content": "hi"}]}, []) is False
     runner.model_calls = 11
     assert runner._pr_stop_exploring({"messages": [{"role": "user", "content": "hi"}]}, []) is True
+
+
+def test_verified_pr_auto_reads_unread_bound_citation_and_preserves_hold():
+    diff_item = evidence("@@ -1,2 +1,2 @@\n-old\n+new\n", "diff")
+    file_item = {
+        **evidence("line1\nline2\nline3\nline4\nline5\n", "file"),
+        "id": str(uuid4()),
+        "artifact_id": str(uuid4()),
+        "path": "src/reader.py",
+    }
+    tools = ToolGateway(
+        "registered",
+        [diff_item, file_item],
+        {
+            "input_version": {"resources": [{"base_sha": "b" * 40, "head_sha": "a" * 40}]},
+            "changed_paths": ["src/reader.py"],
+        },
+    )
+    pr_draft = {
+        "findings": [
+            {
+                "title": "控制帧后压缩状态被误判",
+                "severity": "high",
+                "nature": "fact",
+                "explanation": "头部分支修改导致合法帧被拒",
+                "root_cause": "rsv1-state-reset",
+                "prerequisites": ["已建立压缩连接"],
+                "local_impact": "后续数据帧触发协议异常",
+                "severity_reason": "破坏压缩流解析",
+                "suggestion": "仅对数据帧重置状态",
+                "key_evidence": [
+                    {"evidence_id": diff_item["id"], "start_line": 2, "end_line": 3},
+                    {"evidence_id": file_item["id"], "start_line": 3, "end_line": 4},
+                ],
+                "supporting_evidence": [],
+                "call_chain": [],
+                "unconfirmed_conditions": [],
+            }
+        ],
+        "unconfirmed": [],
+        "merge_recommendation": {
+            "decision": "hold",
+            "reason": "存在已证实的协议解析回归",
+            "blocking_finding": 0,
+        },
+    }
+    events = []
+    tools.emit = lambda name, payload: events.append((name, payload))
+    cfg = {
+        **config(),
+        "report_version": "2",
+        "pr_report_pipeline": "verified-pr-v1",
+        "pr_review_thinking": False,
+        "report_review": {"enabled": False},
+        "budget": {
+            "max_model_calls": 15,
+            "max_tool_calls": 36,
+            "max_total_tokens": 1_000_000,
+            "timeout_seconds": 1200,
+        },
+    }
+    model = ScriptedModel(
+        [
+            tool_call(
+                "read_evidence",
+                {"repo_id": "registered", "evidence_id": diff_item["id"], "start_line": 1},
+            ),
+            final(pr_draft),
+        ]
+    )
+    result = AnalysisRunner(
+        model, tools, "pr_review", "审查", cfg, emit=tools.emit, timeout_seconds=1200
+    ).run()
+    report = result["report"]
+    assert len(report["findings"]) == 1
+    assert report["merge_recommendation"]["decision"] == "hold"
+    assert tools.has_read(file_item["id"], 3, 4)
+    assert any(
+        name == "analysis.auto_cited_read" and payload["count"] == 1 for name, payload in events
+    )
+
+
+def test_verified_pr_auto_read_skips_in_precollected_only_mode():
+    diff_item = evidence("@@ -1,2 +1,2 @@\n-old\n+new\n", "diff")
+    file_item = {
+        **evidence("line1\nline2\nline3\nline4\n", "file"),
+        "id": str(uuid4()),
+        "artifact_id": str(uuid4()),
+        "path": "src/reader.py",
+    }
+    tools = ToolGateway(
+        "registered",
+        [diff_item, file_item],
+        {
+            "input_version": {"resources": [{"base_sha": "b" * 40, "head_sha": "a" * 40}]},
+            "changed_paths": ["src/reader.py"],
+        },
+        precollected_code_only=True,
+    )
+    pr_draft = {
+        "findings": [
+            {
+                "title": "未读文件引用",
+                "severity": "high",
+                "nature": "fact",
+                "explanation": "依赖未读行",
+                "root_cause": "unread-case",
+                "prerequisites": ["条件"],
+                "local_impact": "影响",
+                "severity_reason": "原因",
+                "suggestion": "修复",
+                "key_evidence": [
+                    {"evidence_id": diff_item["id"], "start_line": 2, "end_line": 3},
+                    {"evidence_id": file_item["id"], "start_line": 2, "end_line": 3},
+                ],
+                "supporting_evidence": [],
+                "call_chain": [],
+                "unconfirmed_conditions": [],
+            }
+        ],
+        "unconfirmed": [],
+        "merge_recommendation": {
+            "decision": "hold",
+            "reason": "暂缓",
+            "blocking_finding": 0,
+        },
+    }
+    cfg = {
+        **config(),
+        "report_version": "2",
+        "pr_report_pipeline": "verified-pr-v1",
+        "pr_review_thinking": False,
+        "report_review": {"enabled": False},
+        "budget": {
+            "max_model_calls": 15,
+            "max_tool_calls": 36,
+            "max_total_tokens": 1_000_000,
+            "timeout_seconds": 1200,
+        },
+    }
+    model = ScriptedModel(
+        [
+            tool_call(
+                "read_evidence",
+                {"repo_id": "registered", "evidence_id": diff_item["id"], "start_line": 1},
+            ),
+            final(pr_draft),
+        ]
+    )
+    result = AnalysisRunner(model, tools, "pr_review", "审查", cfg, timeout_seconds=1200).run()
+    assert not tools.has_read(file_item["id"], 2, 3)
+    assert result["report"]["findings"] == []
+    assert result["report"]["merge_recommendation"]["decision"] == "insufficient"

@@ -46,6 +46,7 @@ def pricing(provider, model, base_url):
     known = {
         "deepseek-v4.1-flash": ("2", "8", "2026-11-04", "deepseek-v4-1-flash"),
         "deepseek-v4.1-flash-1017": ("2", "8", "2026-11-24", "model-pricing"),
+        "deepseek-v4.1-flash-1214": ("2", "8", "2026-12-29", "model-pricing"),
         "deepseek-v4-pro-0813": ("9", "27", "2026-11-24", "deepseek-v4-pro"),
     }
     if provider != "aliyun" or model not in known or not beijing:

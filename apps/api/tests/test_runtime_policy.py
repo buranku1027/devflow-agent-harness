@@ -45,14 +45,18 @@ def test_new_token_defaults_and_client_hard_limits():
     ]:
         with pytest.raises(ValidationError):
             Settings(_env_file=None, **values)
-    for model in ("deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"):
+    for model in (
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
+    ):
         quote = pricing("aliyun", model, "https://dashscope.aliyuncs.com/compatible-mode/v1")
         assert quote["model"] == model
         assert str(cost(120000, 20000, quote)) == "0.40000000"
     with pytest.raises(DomainError) as error:
         pricing(
             "aliyun",
-            "deepseek-v4.1-flash-1017",
+            "deepseek-v4.1-flash-1214",
             "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
         )
     assert error.value.code == "pricing_not_configured"
