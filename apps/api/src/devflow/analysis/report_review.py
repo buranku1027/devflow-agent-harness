@@ -124,6 +124,8 @@ class ReadRequest(ReportContract):
         "read_log",
         "search_knowledge",
         "list_code_tree",
+        "list_code_symbols",
+        "find_code_references",
         "search_code",
     ]
     arguments: dict

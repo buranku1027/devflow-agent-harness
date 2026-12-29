@@ -24,7 +24,9 @@ PR_INSTRUCTIONS = (
     "缺证据时写 unconfirmed 或 unconfirmed_conditions，明确要补的文件、行号或触发条件。"
     "key_evidence 是缺一就不能成立的引用，supporting_evidence 是可去掉的辅助引用。"
     "每个引用只写 evidence_id、start_line、end_line，勿抄录原文；引用代码行前尽量先读目标行。"
-    "先读 diff 或变更文件正文，需多段独立证据时可在同一轮合并多个只读工具调用，证据充足时立即出稿。"
+    "先读 diff 或变更文件正文；大文件可用 list_code_symbols 查函数/类行号，"
+    "跨文件查调用方或子类覆写优先用 find_code_references，定位后须用 read_file 核对正文。"
+    "需多段独立证据时可在同一轮合并多个只读工具调用，证据充足时立即出稿。"
     "正常改动可以没有发现。不重复读已覆盖的片段。只输出一个 JSON 对象。"
 )
 

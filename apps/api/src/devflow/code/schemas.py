@@ -79,3 +79,45 @@ class CodeSearchResponse(CodeSnapshotResponse):
     truncated: bool
     truncation_reason: str | None
     search_complete: bool
+
+
+class CodeSymbol(BaseModel):
+    name: str
+    qualified_name: str
+    kind: Literal["class", "function", "method", "interface", "type", "enum"]
+    parent: str | None = None
+    start_line: int
+    end_line: int
+    signature: str
+
+
+class CodeSymbolsResponse(CodeSnapshotResponse, CodeEntry):
+    language: str | None
+    supported: bool
+    items: list[CodeSymbol]
+    next_offset: int | None
+    note: str
+
+
+class CodeReference(BaseModel):
+    path: str
+    language: str
+    line: int
+    role: Literal["definition", "inheritance", "call", "reference", "import"]
+    enclosing_symbol: str | None = None
+    preview: str
+    blob_sha: str | None = None
+    content_sha256: str | None = None
+    line_count: int = 0
+
+
+class CodeReferencesResponse(CodeSnapshotResponse):
+    symbol: str
+    role_filter: Literal["definition", "inheritance", "call", "reference", "import"] | None = None
+    items: list[CodeReference]
+    scanned_files: int
+    skipped_unsupported_files: int
+    truncated: bool
+    truncation_reason: str | None
+    search_complete: bool
+    note: str

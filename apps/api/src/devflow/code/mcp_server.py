@@ -67,6 +67,29 @@ def build_server(engine, settings, store, run_id, token):
                 result = service.tree(
                     session, args.repo_id, sid, args.path, args.offset, args.limit
                 )
+            elif name == "repo_symbols":
+                result = service.symbols(
+                    session,
+                    args.repo_id,
+                    sid,
+                    args.path,
+                    store,
+                    offset=args.offset,
+                    limit=args.limit,
+                )
+            elif name == "repo_references":
+                result = service.references(
+                    session,
+                    args.repo_id,
+                    sid,
+                    args.symbol,
+                    args.limit,
+                    store,
+                    settings,
+                    guard,
+                    timeout_seconds=max(0.05, settings.mcp_tool_timeout_seconds - 0.25),
+                    role=args.role,
+                )
             elif name == "repo_search":
                 result = service.search(
                     session,

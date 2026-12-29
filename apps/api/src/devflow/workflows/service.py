@@ -258,7 +258,7 @@ def create_run(
                 "application_version": __version__,
                 "memory_strategy": settings.memory_recall_strategy,
                 **(
-                    {"code_backend": "mcp-stdio-v1", "mcp_contract_version": "code-evidence-v1"}
+                    {"code_backend": "mcp-stdio-v1", "mcp_contract_version": "code-evidence-v2"}
                     if data.task_type in {"pr_review", "ci_debug"}
                     else {}
                 ),

@@ -699,7 +699,8 @@ def check_probe(execution, arm, path, *, extended=False):
         if not {"tool_evidence_not_found", "code_snapshot_not_ready"} <= errors:
             raise ValueError("预采集组未验证搜索和未采集文件实际被拒绝")
         if any(
-            t["function"]["name"] in {"list_code_tree", "search_code"}
+            t["function"]["name"]
+            in {"list_code_tree", "list_code_symbols", "find_code_references", "search_code"}
             for t in execution["trace"]["tools"]
         ):
             raise ValueError("预采集组暴露了代码目录或搜索工具")

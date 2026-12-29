@@ -352,7 +352,7 @@ uv run --locked python scripts/week05_smoke.py --real
 
 ## 代码证据 MCP
 
-新建 PR/CI 分析默认由 worker 通过官方 Python SDK `mcp==2.3.0` 启动任务级只读 stdio 服务，提供 `repo_tree`、`repo_search`、`repo_read`。复用固定快照服务及证据 journal；HTTP 代码浏览保持原接口，RAG 和记忆仍走原流程。`uv sync --locked` 后按原方式启动服务，不需要新端口或手工启动 MCP。
+新建 PR/CI 分析默认由 worker 通过官方 Python SDK `mcp==2.3.0` 启动任务级只读 stdio 服务（契约 `code-evidence-v2`），提供 `repo_tree`、`repo_symbols`、`repo_references`、`repo_search`、`repo_read`。其中 `repo_symbols` 与 `repo_references` 基于 `tree-sitter`（支持 Python / JS / TS / TSX / Go）做只读 AST 符号大纲与跨文件语义引用定位（过滤注释与字符串，不计为已读正文，引用原文前仍须通过 `repo_read` 绑定不可变证据）。复用固定快照服务及证据 journal；HTTP 代码浏览保持原接口，RAG 和记忆仍走原流程。`uv sync --locked` 后按原方式启动服务，不需要新端口或手工启动 MCP。
 
 任务时间线显示中文连接、补查、回放及失败状态。服务不可用不回退伪造成功；已有证据可继续分析、离线回放，报告注明范围限制。历史任务保留原后端，新任务记录固定契约和服务版本。配置、权限边界、恢复及排障见 [代码证据 MCP](docs/code-evidence-mcp.md)。
 

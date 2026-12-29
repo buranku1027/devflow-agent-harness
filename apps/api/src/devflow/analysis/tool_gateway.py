@@ -82,8 +82,31 @@ class CodeSearchArgs(ToolArgs):
     mode: Literal["snippets", "paths"] = "snippets"
 
 
+class CodeSymbolsArgs(ToolArgs):
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+    path: str = Field(min_length=1, max_length=480)
+    offset: int = Field(default=0, ge=0, le=20000)
+    limit: int = Field(default=100, ge=1, le=100)
+
+
+class CodeReferencesArgs(ToolArgs):
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+    symbol: str = Field(pattern=r"^[A-Za-z_$][A-Za-z0-9_$]*$", min_length=1, max_length=120)
+    role: Literal["definition", "inheritance", "call", "reference", "import"] | None = None
+    limit: int = Field(default=20, ge=1, le=40)
+
+
 TOOLS = {
     "list_code_tree": (CodeTreeArgs, "浏览本任务允许提交的代码目录及跳过原因；目录不是已读正文。"),
+    "list_code_symbols": (
+        CodeSymbolsArgs,
+        "用 tree-sitter AST 列出固定提交单个文件的类、方法、函数大纲及起止行号；不计为已读正文。",
+    ),
+    "find_code_references": (
+        CodeReferencesArgs,
+        "用 tree-sitter AST 跨文件查找符号的定义、子类继承、调用和引用位置（过滤注释与字符串）；"
+        "仅作导航，引用前请再调用 read_file 读取原文。",
+    ),
     "search_code": (
         CodeSearchArgs,
         "在本任务固定提交中做字面量搜索，返回最多20个片段或路径；命中不证明调用关系。",
@@ -161,7 +184,9 @@ def definitions(*, precollected_code_only=False):
             },
         }
         for name, (schema, description) in TOOLS.items()
-        if not precollected_code_only or name not in {"list_code_tree", "search_code"}
+        if not precollected_code_only
+        or name
+        not in {"list_code_tree", "list_code_symbols", "find_code_references", "search_code"}
     ]
 
 
@@ -302,7 +327,7 @@ class ToolGateway:
         return result
 
     def _dispatch(self, name, args):
-        if name in {"list_code_tree", "search_code"}:
+        if name in {"list_code_tree", "list_code_symbols", "find_code_references", "search_code"}:
             return self._code_result(name, args)
         if name == "search_knowledge":
             if self.metadata.get("input_version", {}).get("use_knowledge") is False:
@@ -453,7 +478,14 @@ class ToolGateway:
                 if name == "search_knowledge"
                 else self.code_timeout_seconds
                 if self.code_access is not None
-                and name in {"list_code_tree", "search_code", "read_file"}
+                and name
+                in {
+                    "list_code_tree",
+                    "list_code_symbols",
+                    "find_code_references",
+                    "search_code",
+                    "read_file",
+                }
                 else 5
             )
             if time.monotonic() - started > tool_limit:

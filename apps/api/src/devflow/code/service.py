@@ -431,6 +431,19 @@ def _load_cached_projection(target, sentinel, manifest, files):
     return mapping
 
 
+def _throttled_guard(guard, interval=0.25):
+    # MCP 侧 guard 每次会新开只读事务查租约；对数千文件循环按时间节流，避免 DB 往返拖垮扫描。
+    last = [0.0]
+
+    def check(*, force=False):
+        now = time.monotonic()
+        if force or now - last[0] >= interval:
+            last[0] = now
+            guard()
+
+    return check
+
+
 def _prepare_search_projection(session, sid, meta, files, store, started, search_seconds, guard):
     manifest = meta.manifest_sha256 or "no-manifest"
     cache_root = store.root / ".search-cache"
@@ -451,9 +464,10 @@ def _prepare_search_projection(session, sid, meta, files, store, started, search
     mapping = {}
     mapping_paths = {}
     published = False
+    check = _throttled_guard(guard)
     try:
         for index, row in enumerate(files):
-            guard()
+            check(force=index == 0)
             if time.monotonic() - started >= search_seconds:
                 raise DomainError(504, "code_search_timeout", "搜索投影准备超时，未执行完整搜索")
             record = artifacts.get(row.artifact_id)
@@ -637,6 +651,188 @@ def search(
     logger.info(
         "code_search snapshot=%s duration_ms=%s matches=%s truncated=%s",
         sid,
+        round((time.monotonic() - started) * 1000),
+        len(items),
+        reason,
+    )
+    return result
+
+
+def symbols(session, repo_id, sid, path, store, *, offset=0, limit=100):
+    from devflow.code.ast_index import extract_symbols
+
+    meta, row, content = raw_file(session, repo_id, sid, path, store)
+    language, extracted = extract_symbols(row.path, content)
+    if language is None:
+        return {
+            **describe(meta),
+            **file_descriptor(row),
+            "language": None,
+            "supported": False,
+            "items": [],
+            "next_offset": None,
+            "note": "该文件类型暂不支持 AST 符号解析，请改用 read_file 或 search_code。",
+        }
+    page = extracted[offset : offset + limit]
+    return {
+        **describe(meta),
+        **file_descriptor(row),
+        "language": language,
+        "supported": True,
+        "items": page,
+        "next_offset": offset + limit if offset + limit < len(extracted) else None,
+        "note": "符号大纲仅作行号导航，不计为已读正文；引用前请用 read_file 读取目标行。",
+    }
+
+
+def _is_test_path(path: str) -> bool:
+    lowered = path.lower()
+    parts = lowered.split("/")
+    filename = parts[-1]
+    return (
+        any(part in {"test", "tests", "__tests__", "spec", "specs"} for part in parts[:-1])
+        or filename.startswith("test_")
+        or filename.endswith(
+            ("_test.py", "_test.go", ".test.ts", ".test.tsx", ".test.js", ".spec.ts")
+        )
+    )
+
+
+def references(
+    session,
+    repo_id,
+    sid,
+    symbol,
+    limit,
+    store,
+    settings,
+    guard=lambda: None,
+    timeout_seconds=None,
+    *,
+    role=None,
+):
+    from devflow.code.ast_index import (
+        ROLE_PRIORITY,
+        SYMBOL_IDENTIFIER_RE,
+        detect_language,
+        find_references_in_file,
+    )
+
+    if not SYMBOL_IDENTIFIER_RE.match(symbol):
+        raise DomainError(422, "invalid_code_symbol", "符号名必须是单个合法代码标识符")
+    search_seconds = (
+        SEARCH_SECONDS if timeout_seconds is None else min(SEARCH_SECONDS, timeout_seconds)
+    )
+    meta = snapshot(session, repo_id, sid)
+    started, reason = time.monotonic(), None
+    files = session.scalars(
+        select(CodeFile)
+        .where(CodeFile.snapshot_id == sid, CodeFile.artifact_id.is_not(None))
+        .order_by(CodeFile.path)
+    ).all()
+    directory, mapping = _prepare_search_projection(
+        session, sid, meta, files, store, started, search_seconds, guard
+    )
+    check = _throttled_guard(guard)
+    check(force=True)
+    supported_entries = []
+    skipped_unsupported = 0
+    for proj_name, row in mapping.items():
+        if detect_language(row.path) is None:
+            skipped_unsupported += 1
+        else:
+            supported_entries.append((proj_name, row))
+    scanned_files = len(supported_entries)
+    candidates = supported_entries
+    executable = rg_path(settings)
+    remaining = search_seconds - (time.monotonic() - started)
+    if executable is not None and remaining > 0.2 and supported_entries:
+        try:
+            proc = subprocess.run(
+                [
+                    executable,
+                    "--files-with-matches",
+                    "--fixed-strings",
+                    "--word-regexp",
+                    "--case-sensitive",
+                    "--no-ignore",
+                    "--hidden",
+                    "--",
+                    symbol,
+                    str(directory),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max(0.2, remaining),
+            )
+            if proc.returncode in {0, 1}:
+                matched_names = {
+                    Path(line.strip()).name for line in proc.stdout.splitlines() if line.strip()
+                }
+                candidates = [
+                    (proj_name, row)
+                    for proj_name, row in supported_entries
+                    if proj_name in matched_names
+                ]
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+    needle = symbol.encode("utf-8")
+    all_hits = []
+    for proj_name, row in candidates:
+        check()
+        if time.monotonic() - started >= search_seconds:
+            reason = "timeout"
+            break
+        raw_bytes = (directory / proj_name).read_bytes()
+        if needle not in raw_bytes:
+            continue
+        content = raw_bytes.decode("utf-8", errors="replace")
+        for hit in find_references_in_file(row.path, content, symbol):
+            if role is not None and hit["role"] != role:
+                continue
+            all_hits.append(
+                {
+                    **hit,
+                    "blob_sha": row.blob_sha,
+                    "content_sha256": row.content_sha256,
+                    "line_count": row.line_count,
+                }
+            )
+    all_hits.sort(
+        key=lambda item: (
+            ROLE_PRIORITY.get(item["role"], 9),
+            _is_test_path(item["path"]),
+            item["path"],
+            item["line"],
+        )
+    )
+    if len(all_hits) > limit:
+        reason = reason or "result_limit"
+    items = []
+    for hit in all_hits[:limit]:
+        trial = {"items": items + [hit]}
+        if len(json.dumps(trial, ensure_ascii=False)) > 9000:
+            reason = reason or "output_limit"
+            break
+        items.append(hit)
+    result = {
+        **describe(meta),
+        "symbol": symbol,
+        "role_filter": role,
+        "items": items,
+        "scanned_files": scanned_files,
+        "skipped_unsupported_files": skipped_unsupported,
+        "truncated": reason is not None,
+        "truncation_reason": reason,
+        "search_complete": reason is None,
+        "note": "AST 引用仅作定义/继承/调用定位，不计为已读正文；引用前请用 read_file 读取目标行。",
+    }
+    logger.info(
+        "code_references snapshot=%s symbol=%s duration_ms=%s matches=%s truncated=%s",
+        sid,
+        symbol,
         round((time.monotonic() - started) * 1000),
         len(items),
         reason,

@@ -8,9 +8,15 @@ from devflow.core.errors import DomainError
 from jsonschema import Draft202012Validator
 
 
-def test_only_three_tools_and_schemas_are_valid():
+def test_only_five_tools_and_schemas_are_valid():
     values = tools()
-    assert {item.name for item in values} == {"repo_tree", "repo_read", "repo_search"}
+    assert {item.name for item in values} == {
+        "repo_tree",
+        "repo_symbols",
+        "repo_references",
+        "repo_read",
+        "repo_search",
+    }
     for tool in values:
         assert tool.input_schema["additionalProperties"] is False
         assert tool.annotations.read_only_hint is True

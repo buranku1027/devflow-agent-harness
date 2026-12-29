@@ -30,8 +30,8 @@ class CodeMCPInfo(Contract):
     transport: Literal["stdio"] = "stdio"
     status: Literal["not_connected"] = "not_connected"
     server_name: str = "devflow-code-evidence"
-    server_version: str = "1.0.0"
-    contract_version: str = "code-evidence-v1"
+    server_version: str = "1.1.0"
+    contract_version: str = "code-evidence-v2"
     startup_timeout_seconds: float = 15
     tool_timeout_seconds: float = 10
 

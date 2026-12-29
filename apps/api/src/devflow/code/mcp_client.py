@@ -69,7 +69,7 @@ def validate_discovery(client, definitions, previous=None):
         or info.name != SERVER_NAME
         or info.version != SERVER_VERSION
         or fingerprint(definitions) != fingerprint(tools())
-        or len(definitions) != 3
+        or len(definitions) != len(INPUTS)
         or any(
             (tool.meta or {}).get("contract_version") != CONTRACT_VERSION for tool in definitions
         )
@@ -308,12 +308,12 @@ class CodeMCPClient:
                 self._reconnects += 1
                 self._reset_for_reconnect()
             elif (
-                name != "search_code"
+                name not in {"search_code", "find_code_references"}
                 and self._failure.code == "mcp_timeout"
-                and self._last_timeout_tool == "search_code"
+                and self._last_timeout_tool in {"search_code", "find_code_references"}
                 and self._search_recovery_reconnects < 2
             ):
-                # search_code 超时耗尽重连上限后，不应连带永久锁死 read_file / list_code_tree。
+                # 搜索/引用扫描超时耗尽重连上限后，不应连带锁死读文件、目录与符号大纲。
                 self._search_recovery_reconnects += 1
                 self._reset_for_reconnect()
         self.start()

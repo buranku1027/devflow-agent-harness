@@ -448,3 +448,50 @@ def test_active_call_reaps_server_and_real_ripgrep(context, tmp_path, interrupt)
         if interrupt == "timeout":
             assert error.value.code == "mcp_timeout"
     assert all(not process_alive(pid) for pid in children.values())
+
+
+def test_real_stdio_ast_symbols_and_references_do_not_bind_evidence(context):
+    from devflow.analysis.tool_gateway import CodeReferencesArgs, CodeSymbolsArgs
+
+    worker, run_id, token, version, head, client = task(context)
+    with Session(context.engine) as session:
+        before_count = session.scalar(
+            select(func.count())
+            .select_from(RunEvidenceRecord)
+            .where(RunEvidenceRecord.run_id == run_id)
+        )
+    syms = operation(
+        worker,
+        run_id,
+        token,
+        "list_code_symbols",
+        CodeSymbolsArgs(repo_id="repo-taskboard", commit=head, path="taskboard/service.py"),
+        mcp_client=client,
+    )
+    assert syms["supported"] is True and syms["language"] == "python"
+    assert any(item["name"] == "list_tasks" for item in syms["items"])
+    assert syms["_evidence"] == []
+
+    refs = operation(
+        worker,
+        run_id,
+        token,
+        "find_code_references",
+        CodeReferencesArgs(repo_id="repo-taskboard", commit=head, symbol="list_tasks"),
+        mcp_client=client,
+    )
+    assert refs["search_complete"] is True
+    assert any(
+        item["path"] == "taskboard/service.py" and item["role"] == "definition"
+        for item in refs["items"]
+    )
+    assert any(item["role"] == "call" for item in refs["items"])
+    assert refs["_evidence"] == []
+
+    with Session(context.engine) as session:
+        after_count = session.scalar(
+            select(func.count())
+            .select_from(RunEvidenceRecord)
+            .where(RunEvidenceRecord.run_id == run_id)
+        )
+        assert after_count == before_count

@@ -213,6 +213,28 @@ def operation(worker, run_id, token, name, args, *, mcp_client=None):
                         result = service.tree(
                             session, repo_id, sid, args.path, args.offset, args.limit
                         )
+                    elif name == "list_code_symbols":
+                        result = service.symbols(
+                            session,
+                            repo_id,
+                            sid,
+                            args.path,
+                            worker.store,
+                            offset=args.offset,
+                            limit=args.limit,
+                        )
+                    elif name == "find_code_references":
+                        result = service.references(
+                            session,
+                            repo_id,
+                            sid,
+                            args.symbol,
+                            args.limit,
+                            worker.store,
+                            worker.settings,
+                            guard,
+                            role=args.role,
+                        )
                     elif name == "search_code":
                         result = service.search(
                             session,
@@ -269,11 +291,23 @@ def operation(worker, run_id, token, name, args, *, mcp_client=None):
         else:
             # 先预留引用元数据空间，截掉的片段不建立正文已读记录。
             result = dict(result)
-            if name in {"search_code", "list_code_tree"}:
+            if name in {
+                "search_code",
+                "list_code_tree",
+                "list_code_symbols",
+                "find_code_references",
+            }:
                 result["items"] = list(result["items"])
                 while result["items"] and len(json.dumps(result, ensure_ascii=False)) > 10000:
                     result["items"].pop()
-                    result.update(truncated=True, truncation_reason="output_limit")
+                    if name in {"search_code", "find_code_references"}:
+                        result.update(
+                            truncated=True,
+                            truncation_reason="output_limit",
+                            search_complete=False,
+                        )
+                    else:
+                        result["next_offset"] = args.offset + len(result["items"])
             fragments = (
                 result.get("items", [])
                 if name == "search_code"
@@ -298,7 +332,7 @@ def operation(worker, run_id, token, name, args, *, mcp_client=None):
                 result.update(
                     truncated=True, truncation_reason="output_limit", search_complete=False
                 )
-            if name == "list_code_tree" and result.get("truncated"):
+            if name in {"list_code_tree", "list_code_symbols"} and result.get("truncated"):
                 result["next_offset"] = args.offset + len(result["items"])
             if len(json.dumps(result, ensure_ascii=False)) > 11500:
                 raise DomainError(
@@ -364,6 +398,36 @@ def validate_material(session, store, repo_id, sid, name, args, result):
         ).model_dump(mode="json")
         if result != redact(expected):
             raise DomainError(502, "mcp_result_invalid", "MCP 目录结果路径不匹配")
+        return
+    if name == "list_code_symbols":
+        file = session.get(CodeFile, (sid, args.path))
+        if (
+            file is None
+            or file.skip_reason
+            or result.get("path") != args.path
+            or file.content_sha256 != result.get("content_sha256")
+            or file.blob_sha != result.get("blob_sha")
+            or file.line_count != result.get("line_count")
+        ):
+            raise DomainError(502, "mcp_result_invalid", "MCP 返回了未采集文件或错误的文件哈希")
+        for sym in result.get("items", []):
+            if not 1 <= sym["start_line"] <= sym["end_line"] <= max(1, file.line_count):
+                raise DomainError(502, "mcp_result_invalid", "MCP 符号行号超出文件范围")
+        return
+    if name == "find_code_references":
+        items = result.get("items", [])
+        if result.get("symbol") != args.symbol or len(items) > args.limit:
+            raise DomainError(502, "mcp_result_invalid", "MCP 引用查询参数或数量不匹配")
+        for hit in items:
+            file = session.get(CodeFile, (sid, hit["path"]))
+            if (
+                file is None
+                or file.skip_reason
+                or file.content_sha256 != hit.get("content_sha256")
+                or file.blob_sha != hit.get("blob_sha")
+                or not 1 <= hit["line"] <= max(1, file.line_count)
+            ):
+                raise DomainError(502, "mcp_result_invalid", "MCP 返回了未采集文件或无效引用行号")
         return
     fragments = result["items"] if name == "search_code" else [result]
     if name == "search_code" and (

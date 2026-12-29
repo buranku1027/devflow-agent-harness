@@ -6,23 +6,51 @@ from jsonschema import Draft202012Validator
 from mcp.types import Tool, ToolAnnotations
 from pydantic import BaseModel, ConfigDict
 
-from devflow.analysis.tool_gateway import CodeSearchArgs, CodeTreeArgs, FileArgs
-from devflow.code.schemas import CodeFileResponse, CodeSearchResponse, CodeTreeResponse
+from devflow.analysis.tool_gateway import (
+    CodeReferencesArgs,
+    CodeSearchArgs,
+    CodeSymbolsArgs,
+    CodeTreeArgs,
+    FileArgs,
+)
+from devflow.code.schemas import (
+    CodeFileResponse,
+    CodeReferencesResponse,
+    CodeSearchResponse,
+    CodeSymbolsResponse,
+    CodeTreeResponse,
+)
 from devflow.core.errors import DomainError
 
 SERVER_NAME = "devflow-code-evidence"
-SERVER_VERSION = "1.0.0"
-CONTRACT_VERSION = "code-evidence-v1"
+SERVER_VERSION = "1.1.0"
+CONTRACT_VERSION = "code-evidence-v2"
 BACKEND = "mcp-stdio-v1"
-MAPPING = {"list_code_tree": "repo_tree", "search_code": "repo_search", "read_file": "repo_read"}
-INPUTS = {"repo_tree": CodeTreeArgs, "repo_search": CodeSearchArgs, "repo_read": FileArgs}
+MAPPING = {
+    "list_code_tree": "repo_tree",
+    "list_code_symbols": "repo_symbols",
+    "find_code_references": "repo_references",
+    "search_code": "repo_search",
+    "read_file": "repo_read",
+}
+INPUTS = {
+    "repo_tree": CodeTreeArgs,
+    "repo_symbols": CodeSymbolsArgs,
+    "repo_references": CodeReferencesArgs,
+    "repo_search": CodeSearchArgs,
+    "repo_read": FileArgs,
+}
 OUTPUTS = {
     "repo_tree": CodeTreeResponse,
+    "repo_symbols": CodeSymbolsResponse,
+    "repo_references": CodeReferencesResponse,
     "repo_search": CodeSearchResponse,
     "repo_read": CodeFileResponse,
 }
 DESCRIPTIONS = {
     "repo_tree": "列出任务固定提交的目录，不返回正文。",
+    "repo_symbols": "列出任务固定提交单个文件的 AST 符号大纲及行号，不计为已读正文。",
+    "repo_references": "按 AST 查找任务固定提交符号的定义、继承、调用和引用位置，不计为已读正文。",
     "repo_search": "在任务固定提交中做字面量搜索，返回正文片段或路径。",
     "repo_read": "读取任务固定提交的文件行段。",
 }

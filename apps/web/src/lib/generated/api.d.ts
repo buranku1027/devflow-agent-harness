@@ -1245,7 +1245,7 @@ export interface components {
       configured: boolean;
       /**
        * Contract Version
-       * @default code-evidence-v1
+       * @default code-evidence-v2
        */
       contract_version: string;
       /**
@@ -1255,7 +1255,7 @@ export interface components {
       server_name: string;
       /**
        * Server Version
-       * @default 1.0.0
+       * @default 1.1.0
        */
       server_version: string;
       /**
