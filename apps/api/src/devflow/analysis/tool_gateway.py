@@ -100,12 +100,12 @@ TOOLS = {
     "list_code_tree": (CodeTreeArgs, "浏览本任务允许提交的代码目录及跳过原因；目录不是已读正文。"),
     "list_code_symbols": (
         CodeSymbolsArgs,
-        "用 tree-sitter AST 列出固定提交单个文件的类、方法、函数大纲及起止行号；不计为已读正文。",
+        "用 AST 列出固定提交文件的类/方法/函数大纲与起止行号；不计为已读正文。",
     ),
     "find_code_references": (
         CodeReferencesArgs,
-        "用 tree-sitter AST 跨文件查找符号的定义、子类继承、调用和引用位置（过滤注释与字符串）；"
-        "仅作导航，引用前请再调用 read_file 读取原文。",
+        "用 AST 跨文件查找符号的定义、继承、调用和引用（过滤注释与字符串）；"
+        "不计为已读正文，引用前须调用 read_file。",
     ),
     "search_code": (
         CodeSearchArgs,
@@ -169,6 +169,14 @@ def evidence_argument_message(error=None):
     )
 
 
+def _strip_schema_titles(value):
+    if isinstance(value, dict):
+        return {k: _strip_schema_titles(v) for k, v in value.items() if k != "title"}
+    if isinstance(value, list):
+        return [_strip_schema_titles(item) for item in value]
+    return value
+
+
 def definitions(*, precollected_code_only=False):
     return [
         {
@@ -180,7 +188,7 @@ def definitions(*, precollected_code_only=False):
                     if precollected_code_only and name == "read_file"
                     else description
                 ),
-                "parameters": schema.model_json_schema(),
+                "parameters": _strip_schema_titles(schema.model_json_schema()),
             },
         }
         for name, (schema, description) in TOOLS.items()
